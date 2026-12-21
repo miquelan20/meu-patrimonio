@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meu Patrimônio</title>
+<meta name="claude:search" content="App de controle financeiro pessoal para anotar ganhos e gastos do mês. Mostra se o saldo está no azul ou no vermelho e sugere quanto e onde investir, começando pela reserva de emergência.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#eef2ee;--card:#fff;--ink:#14261f;--mut:#566a61;--line:#cdd9d2;--azul:#14538a;--verm:#a92c24;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1a16;--card:#182821;--ink:#e8f0ec;--mut:#9db2a8;--line:#31483e}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1a16;--card:#182821;--ink:#e8f0ec;--mut:#9db2a8;--line:#31483e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:16px}
+h1{font-size:1.25rem;margin:0 0 12px}h2{font-size:1.1rem;margin:28px 0 8px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0;width:100%}
+button{cursor:pointer;font-weight:600}
+.pri{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid #3b8fd0;outline-offset:2px}
+#placar{background:var(--azul);color:#fff;border-radius:16px;padding:20px}
+#placar.neg{background:var(--verm)}
+#saldo{font-size:clamp(2.2rem,11vw,3.4rem);font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+li span:first-child{flex:1;overflow-wrap:anywhere}
+li button{width:auto;padding:4px 10px}
+small{color:var(--mut)}
+label{display:block;margin:8px 0 2px}
+input[type=checkbox]{width:auto}
+progress{width:100%;height:12px;accent-color:var(--azul)}
+</style>
+</head>
+<body>
+<main>
+<h1>Meu Patrimônio</h1>
+<label for="mes">Mês</label><input type="month" id="mes">
+<section id="placar" aria-live="polite" style="margin-top:12px">
+<div id="status"></div><div id="saldo"></div><div id="resumo"></div>
+</section>
+
+<h2>Anotar</h2>
+<form id="f" class="g">
+<select id="tipo" aria-label="Tipo"><option value="g">Gastei</option><option value="r">Recebi</option></select>
+<input id="valor" inputmode="decimal" placeholder="Valor (ex.: 45,90)" aria-label="Valor" required>
+<input id="desc" placeholder="Com o quê?" aria-label="Descrição">
+<input type="date" id="data" aria-label="Data" required>
+<button class="pri" style="grid-column:1/-1">Salvar lançamento</button>
+</form>
+<small id="aviso"></small>
+<ul id="lista"></ul>
+
+<h2>Quanto e onde investir</h2>
+<div class="box">
+<label for="pct">Meta: investir <b id="pv"></b> do que recebo</label>
+<input type="range" id="pct" min="5" max="50" step="5">
+<label for="res">Quanto já tenho de reserva de emergência (R$)</label>
+<input id="res" inputmode="decimal" placeholder="0">
+<label><input type="checkbox" id="div"> Tenho dívida de cartão, cheque especial ou empréstimo caro</label>
+<div id="plano" aria-live="polite"></div>
+</div>
+<p><small>Orientação educativa, não é consultoria financeira. A Selic estava em 13,75% ao ano em 9/12/2026 e pode mudar. Antes de aplicar, confira taxas, prazos e impostos. Seus dados ficam salvos apenas neste navegador.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+function num(s){s=s.replace(/[R$\s]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return Number(s)}
+let d={itens:[],pct:20,res:'',div:false};
+try{Object.assign(d,JSON.parse(localStorage.getItem('patrimonio'))||{})}catch(e){}
+function salvar(){try{localStorage.setItem('patrimonio',JSON.stringify(d))}catch(e){$('aviso').textContent='Este navegador não deixou salvar. Os dados somem ao fechar.'}}
+const hoje=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('data').value=hoje;$('mes').value=hoje.slice(0,7);
+$('pct').value=d.pct;$('res').value=d.res;$('div').checked=d.div;
+
+function render(){
+ const l=d.itens.filter(i=>i.data.startsWith($('mes').value)).sort((a,b)=>b.data.localeCompare(a.data));
+ const soma=t=>l.filter(i=>i.tipo===t).reduce((s,i)=>s+Math.round(i.valor*100),0)/100;
+ const r=soma('r'),g=soma('g'),s=Math.round((r-g)*100)/100;
+ $('placar').className=s<0?'neg':'';
+ $('status').textContent=!l.length?'Anote o primeiro lançamento do mês':s<0?'Você está no vermelho':s>0?'Você está no azul':'Você está no zero a zero';
+ $('saldo').textContent=brl(s);
+ $('resumo').textContent=`Recebi ${brl(r)} e gastei ${brl(g)}`;
+ $('lista').textContent='';
+ l.forEach(i=>{
+  const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('b'),x=document.createElement('button');
+  a.textContent=`${i.data.slice(8)}/${i.data.slice(5,7)} ${i.desc||(i.tipo==='r'?'Recebimento':'Gasto')}`;
+  b.textContent=(i.tipo==='r'?'+ ':'− ')+brl(i.valor);b.style.color=i.tipo==='r'?'inherit':'var(--mut)';
+  x.textContent='Apagar';x.onclick=()=>{
+   if(x.textContent==='Apagar'){x.textContent='Confirmar';return}
+   d.itens.splice(d.itens.indexOf(i),1);salvar();render()};
+  li.append(a,b,x);$('lista').append(li)});
+ plano(r,g,s);
+}
+function plano(r,g,s){
+ $('pv').textContent=d.pct+'%';
+ const p=$('plano'),meta=g*6,tem=num(d.res)||0;
+ if(d.div){p.innerHTML=`<h2>Primeiro, quite a dívida</h2><p>Os juros dela costumam ser muito maiores que o rendimento de um investimento. ${s>0?`Use a sobra de <b>${brl(s)}</b> para pagar ou renegociar.`:'Corte gastos e tente renegociar.'}</p>`;return}
+ if(s<=0){p.innerHTML=`<h2>Invista R$ 0 por enquanto</h2><p>${r?'Não há sobra neste mês. Reveja os maiores gastos até o saldo ficar positivo.':'Anote quanto recebeu para ver a sugestão.'}</p>`;return}
+ const v=Math.min(s,r*d.pct/100);
+ let h=`<h2>Invista ${brl(v)} neste mês</h2>`;
+ if(!g){p.innerHTML=h+'<p>Anote também seus gastos para calcular a reserva. Até lá, deixe em Tesouro Selic ou CDB com liquidez diária.</p>';return}
+ const falta=Math.max(0,meta-tem),vr=Math.min(v,falta),resto=v-vr;
+ h+=`<p>Reserva de emergência (6 meses de gastos): ${brl(tem)} de ${brl(meta)}</p><progress max="${meta}" value="${Math.min(tem,meta)}"></progress>`;
+ if(vr)h+=`<p><b>${brl(vr)} na reserva:</b> Tesouro Selic ou CDB de banco com liquidez diária pagando 100% do CDI ou mais (o CDB tem proteção do FGC, dentro dos limites).</p>`;
+ if(resto)h+=`<p><b>${brl(resto)} para o patrimônio</b>, num exemplo conservador:</p><ul><li><span>Tesouro IPCA+ (longo prazo, protege da inflação)</span><b>${brl(resto*.5)}</b></li><li><span>CDB, LCI ou LCA (metas de 1 a 3 anos)</span><b>${brl(resto*.3)}</b></li><li><span>ETFs de ações, como BOVA11 ou IVVB11 (5 anos ou mais, podem cair)</span><b>${brl(resto*.2)}</b></li></ul>`;
+ p.innerHTML=h;
+}
+$('f').onsubmit=e=>{e.preventDefault();
+ const v=num($('valor').value);
+ if(!(v>0&&isFinite(v))){$('aviso').textContent='Digite um valor maior que zero, como 45,90.';return}
+ $('aviso').textContent='';
+ d.itens.push({tipo:$('tipo').value,valor:Math.round(v*100)/100,desc:$('desc').value.trim(),data:$('data').value});
+ $('mes').value=$('data').value.slice(0,7);$('valor').value=$('desc').value='';salvar();render()};
+$('mes').onchange=render;
+['pct','res','div'].forEach(k=>$(k).oninput=()=>{d.pct=+$('pct').value;d.res=$('res').value;d.div=$('div').checked;salvar();render()});
+render();
+</script>
+</body>
+</html>
